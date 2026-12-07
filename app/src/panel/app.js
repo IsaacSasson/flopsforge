@@ -920,7 +920,16 @@ function dataCard(r, mode) {
     h('button', { type: 'submit', class: 'btn primary full' }, mode === 'edit' ? 'Use these' : 'Estimate the time'),
     mode === 'edit' ? h('button', { type: 'button', class: 'btn full', onclick: () => { state.editingData = false; render(); } }, 'Cancel')
       : state.data ? h('button', { type: 'button', class: 'btn full', onclick: () => { state.data = null; analyze(); render(); } }, 'Reset') : null),
-  h('p', { class: 'small', style: { paddingTop: '12px', borderTop: '1px solid var(--line)' } }, 'Or run ', h('span', { class: 'inline-code' }, 'print(X_train.shape)'), ' in any cell. FlopsForge picks it up by itself.'));
+  h('div', { style: { paddingTop: '12px', borderTop: '1px solid var(--line)' } },
+    h('p', { class: 'small' }, 'Or paste this in a new cell and run it. FlopsForge picks it up by itself.'),
+    codeLine(`print(${shapeTarget(missing[0] || first)}.shape)`)));
+}
+
+// The variable a search fits on, for a print(...shape) line. Only a plain name: the shape printed for an
+// expression like X.iloc[:5000] lands on a new frame, not the one the fit used.
+function shapeTarget(it) {
+  const x = it && it.fitXText;
+  return x && /^[A-Za-z_]\w*$/.test(x) ? x : 'X_train';
 }
 
 function footnotes(r) {

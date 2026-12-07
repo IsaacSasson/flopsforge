@@ -51,7 +51,7 @@
     .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
     .tip { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 14px; color: var(--t2); max-width: 46ch; }
     .tip b { color: var(--fg); font-weight: 500; }
-    .install { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 8px; }
+    .install { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 420px)); gap: 12px; margin-top: 8px; }
     section.step.wide { grid-template-columns: minmax(0, 1fr); }
     .icard { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
     .icard h3 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
@@ -116,13 +116,6 @@
               <li>Go to <kbd>chrome://extensions</kbd> and turn on <b>Developer mode</b> (top right).</li>
               <li>Click <b>Load unpacked</b> and pick the unzipped folder.</li>
               <li>Pin it from the puzzle piece 🧩.</li>
-            </ol>
-          </div>
-          <div class="icard">
-            <h3>School laptop blocks it?</h3>
-            <ol>
-              <li>In Colab: <b>File → Download → .ipynb</b>.</li>
-              <li>Open the <a href="app/">web version</a> and drop the file in.</li>
             </ol>
           </div>
         </div>
@@ -222,7 +215,6 @@
       <details><summary>A search shows "time needs data size"</summary><p>Add <code>print(X_train.shape)</code> after your split and run it, or enter rows and columns under <b>⋯ → Training data size</b>.</p></details>
       <details><summary>The numbers didn't update after I ran a cell</summary><p>It re-reads every 3 seconds. If it's stuck, use <b>⋯ → Read the notebook again</b>.</p></details>
       <details><summary>"Your runs" is empty</summary><p>A run is saved once its search finishes. Print the time it took (for example with <code>time.perf_counter()</code>) to see estimate vs. real.</p></details>
-      <details><summary>Can't install extensions on this computer</summary><p>Use the <a href="app/">web version</a>: download your notebook from Colab (<b>File → Download → .ipynb</b>) and drop it in. Drop it again after running cells to update.</p></details>
     </div>
 
     <footer>

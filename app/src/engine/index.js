@@ -75,16 +75,22 @@ function binaryColumns(fr) {
 
 // The data a fit sees must be traced from the code (or printed shapes) or entered by the student.
 // Guessing it from another frame in the notebook produces confident nonsense, so unknown means ask.
-function resolveData(X, options) {
+// fullRows: a dataset's source -> its rows before any split or sample (from the interpreter)
+function resolveData(X, options, fullRows) {
   const o = options.data || {};
   if (o.force && isNum(o.rows) && isNum(o.cols)) return { rows: o.rows, cols: o.cols, source: 'entered by you', classes: o.classes || 2, known: true };
   let rows = is(X, 'frame') || is(X, 'series') ? X.rows : null;
   let cols = is(X, 'frame') ? X.cols : is(X, 'series') && isNum(X.rows) ? 1 : null;
   let source = is(X, 'frame') || is(X, 'series') ? frameDescription(X) : null;
+  // Under 45% of the dataset's rows is a sample the student took (a train split keeps 70-80%), so it is
+  // already a speed-up and shouldn't be suggested again
+  const full = is(X, 'frame') && fullRows ? fullRows.get(X.source) : null;
+  const sampleOf = isNum(full) && isNum(rows) && rows < full * 0.45 ? rows / full : null;
+  if (sampleOf) source = X.shapeSource ? `${X.shapeSource}, a ${Math.round(sampleOf * 100)}% sample of ${X.source}` : `a ${Math.round(sampleOf * 100)}% sample of ${X.source}`;
   if (!isNum(rows) && isNum(o.rows)) { rows = o.rows; source = 'entered by you'; }
   if (!isNum(cols) && isNum(o.cols)) { cols = o.cols; source = 'entered by you'; }
   const binary = source === 'entered by you' ? null : binaryColumns(X);
-  return { rows, cols, binary, source: source || 'unknown', classes: o.classes || 2, known: isNum(rows) && isNum(cols) };
+  return { rows, cols, binary, source: source || 'unknown', classes: o.classes || 2, known: isNum(rows) && isNum(cols), sampleOf: source === 'entered by you' ? null : sampleOf, fullRows: sampleOf ? full : null };
 }
 
 function textOf(v) {
@@ -120,7 +126,7 @@ export function analyzeNotebook(nb, options = {}) {
     const model = resolveModel(s.estimator);
     const space = paramSpace(s.grid);
     const ev = s.fits[0];
-    const data = resolveData(ev.X, options);
+    const data = resolveData(ev.X, options, run.fullRows);
     const kind = SEARCH_KIND[s.cls] || 'grid';
     const spec = {
       kind,
@@ -168,7 +174,7 @@ export function analyzeNotebook(nb, options = {}) {
     const model = resolveModel(e.model);
     if (!model) continue;
     const ev = e.fits[0];
-    const data = resolveData(ev.X, options);
+    const data = resolveData(ev.X, options, run.fullRows);
     const kind = e.kind === 'fit' ? 'fit' : e.kind === 'validation_curve' ? 'validation_curve' : e.kind === 'learning_curve' ? 'learning_curve' : 'cv';
     const spec = { kind, model, cv: e.cv, searchJobs: isNum(e.nJobs) ? e.nJobs : null, returnTrainScore: e.returnTrainScore, paramName: e.paramName, paramRange: e.paramRange, trainSizes: e.trainSizes };
     items.push({

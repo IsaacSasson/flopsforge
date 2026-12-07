@@ -98,6 +98,7 @@ class Interpreter {
     this.issues = [];
     this.cellInfo = [];
     this.frameSeq = 0;
+    this.fullRows = new Map(); // a dataset's source -> its row count before any split or sample
     this.searchSeq = 0;
     this.callDepth = 0;
     this.srcStack = [];
@@ -116,6 +117,7 @@ class Interpreter {
       timings: this.timings,
       issues: this.issues,
       cells: this.cellInfo,
+      fullRows: this.fullRows,
     };
   }
 
@@ -680,7 +682,8 @@ class Interpreter {
         const names = idx.items.filter(x => typeof x === 'string');
         return this.frame(obj.rows, names.length, names.length === idx.items.length ? names : null, obj.source);
       }
-      return this.frame(null, obj.cols, obj.columns, obj.source); // boolean filter or slice of rows
+      if (is(idx, 'slice')) return this.frame(isNum(obj.rows) ? sliceCount(obj.rows, idx) : null, obj.cols, obj.columns, obj.source);
+      return this.frame(null, obj.cols, obj.columns, obj.source); // boolean filter
     }
     if (is(obj, 'indexer')) return this.indexerSubscript(obj, idx, indexNode);
     // x[:, np.newaxis] / x[:, None] turns a 1-D array into one column
@@ -891,7 +894,7 @@ class Interpreter {
     if (name === 'train_test_split') return this.trainTestSplit(call);
     if (DATASET_LOADERS[name]) {
       const ds = DATASET_LOADERS[name];
-      const data = this.frame(ds.rows, ds.cols, null, `sklearn.datasets.${name}`);
+      const data = this.rootFrame(ds.rows, ds.cols, null, `sklearn.datasets.${name}`);
       const target = { t: 'series', rows: ds.rows };
       if (kwargs.return_X_y === true) return pyTuple([data, target]);
       return { t: 'bunch', data, target, task: ds.task, classes: ds.classes };
@@ -1175,6 +1178,15 @@ class Interpreter {
     return { t: 'frame', id: ++this.frameSeq, rows: isNum(rows) ? rows : null, cols: isNum(cols) ? cols : null, columns: columns || null, source: source || '' };
   }
 
+  // A whole dataset as loaded. Its row count is kept by source, so a frame that came from it can tell a
+  // sample of the data (already a speed-up) from an ordinary train split.
+  rootFrame(rows, cols, columns, source) {
+    const fr = this.frame(rows, cols, columns, source);
+    fr.root = true;
+    if (isNum(rows) && !this.fullRows.has(fr.source)) this.fullRows.set(fr.source, rows);
+    return fr;
+  }
+
   frameCopy(fr) {
     return this.frame(fr.rows, fr.cols, fr.columns ? fr.columns.slice() : null, fr.source);
   }
@@ -1182,8 +1194,8 @@ class Interpreter {
   readFile(pathVal) {
     if (typeof pathVal !== 'string') return this.frame(null, null, null, 'a data file');
     const known = KNOWN_FILES[basename(pathVal)];
-    if (known) return this.frame(known.rows, known.columns.length, known.columns.slice(), `${basename(pathVal)}, ${known.title}`);
-    return this.frame(null, null, null, basename(pathVal));
+    if (known) return this.rootFrame(known.rows, known.columns.length, known.columns.slice(), `${basename(pathVal)}, ${known.title}`);
+    return this.rootFrame(null, null, null, basename(pathVal));
   }
 
   getDummies(call) {
@@ -1252,6 +1264,7 @@ class Interpreter {
   applyShape(target, rows, cols, how) {
     if (!is(target, 'frame') && !is(target, 'series')) return;
     if (isNum(rows)) target.rows = rows;
+    if (target.root && isNum(rows)) this.fullRows.set(target.source, rows);
     if (is(target, 'frame') && isNum(cols)) {
       if (target.columns && target.columns.length !== cols) target.columns = null;
       target.cols = cols;

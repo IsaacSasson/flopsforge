@@ -242,8 +242,8 @@ export function buildLevers(item, ctx) {
     }
   }
 
-  // 7. a coarse first pass on a sample (only for long searches)
-  if (current > 300 && ctx.data.rows >= 2000) {
+  // 7. a coarse first pass on a sample (only for long searches, and not when the data already is one)
+  if (current > 300 && ctx.data.rows >= 2000 && !ctx.data.sampleOf) {
     const frac = 0.3;
     const e = estimate(base, { ...ctx.data, rows: Math.round(ctx.data.rows * frac) }, machine);
     if (e.ok) {
