@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlopsForge Privacy</title>
+  <link rel="icon" href="app/icons/icon32.png">
+  <style>
+    :root { --bg: #ffffff; --fg: #111214; --muted: #5b6672; --line: #e2e5e9; --accent: #c2410c; --card: #f6f7f8; color-scheme: light; }
+    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #000000; --fg: #f2f3f5; --muted: #9aa4af; --line: #23272d; --accent: #ff9d5c; --card: #0e0f11; color-scheme: dark; } }
+    :root[data-theme="dark"] { --bg: #000000; --fg: #f2f3f5; --muted: #9aa4af; --line: #23272d; --accent: #ff9d5c; --card: #0e0f11; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+    main { max-width: 680px; margin: 0 auto; padding: 32px 16px 64px; }
+    h1 { font-size: 28px; font-weight: 600; margin: 0 0 4px; letter-spacing: -0.01em; }
+    h2 { font-size: 18px; margin: 32px 0 8px; }
+    p, li { max-width: 65ch; }
+    ul { padding-left: 20px; }
+    li { margin: 4px 0; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .card { border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 4px 18px; margin: 16px 0; }
+    a { color: var(--accent); }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
+    .toggle { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="top">
+      <a href="./">← FlopsForge guide</a>
+      <button class="toggle" id="theme" type="button">Light / dark</button>
+    </div>
+    <h1>FlopsForge for Colab: privacy</h1>
+    <p class="muted">Effective 7 December 2026</p>
+
+    <h2>What it reads</h2>
+    <p>When its side panel is open on a Google Colab tab, FlopsForge reads the notebook's code and printed output <strong>inside your browser</strong> to estimate how long training will take. Your code and notebook text never leave your browser.</p>
+
+    <h2>What it saves on your computer</h2>
+    <ul>
+      <li>Three settings: the runtime you picked, guess-first mode, and light or dark theme.</li>
+      <li>A history of your runs: for each search, the estimate it showed, how long the run really took, its best cross-validation score and its model settings. This is what the "Your runs" charts are drawn from.</li>
+    </ul>
+    <p>Both stay in Chrome's local extension storage (or your browser's storage, for the web version) until you remove the extension or clear site data.</p>
+
+    <h2>What it shares, only if you say yes</h2>
+    <p>The first time it has something to save, the panel asks whether to share your run numbers. Nothing is sent unless you choose <strong>Share</strong>. If you do, it sends this for each run:</p>
+    <div class="card">
+      <ul>
+        <li>the estimate it showed before the run, and the real time the run took</li>
+        <li>the best cross-validation score</li>
+        <li>the scikit-learn model and search settings (for example <code>n_estimators=100</code>, 5-fold CV, <code>n_jobs=-1</code>)</li>
+        <li>the training data size (rows × columns)</li>
+        <li>the runtime you picked and your speed-check time</li>
+        <li>the extension version, a random ID the extension makes when installed, and a one-way code for the notebook (not its name or file ID)</li>
+      </ul>
+    </div>
+    <p>It <strong>never</strong> sends your code, variable names, cell text, file names, or anything about who you are (no Google account, name or email).</p>
+    <p>The numbers go to a Google Sheet kept by the FlopsForge researchers, through a Google Apps Script web app. They are used to check and improve the estimates and for course research on how students tune models. They are not sold, not shared with anyone else, and not used for advertising.</p>
+    <p>You can turn sharing off at any time: <strong>⋯ → Your runs → Share run numbers → Off</strong>. That stops all sending from then on.</p>
+
+    <h2>Contact</h2>
+    <p>Questions, or to have your shared runs deleted: contact your course instructor and quote your sharing ID, shown under <strong>⋯ → Your runs → Your data</strong>. It is the start of the random ID sent with your runs, so it identifies your rows without identifying you.</p>
+  </main>
+  <script>
+    (function () {
+      var root = document.documentElement;
+      try { var t = localStorage.getItem('ff-site-theme'); if (t) root.dataset.theme = t; } catch (e) {}
+      document.getElementById('theme').addEventListener('click', function () {
+        var dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('ff-site-theme', root.dataset.theme); } catch (e) {}
+      });
+    })();
+  </script>
+</body>
+</html>

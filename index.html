@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FlopsForge for Colab</title>
+  <meta name="description" content="A 2-minute guide: install FlopsForge, see how long your Colab notebook will train, make it faster, and compare time and accuracy.">
+  <link rel="icon" href="app/icons/icon32.png">
+  <style>
+    @font-face { font-family: 'Inter'; src: url('app/fonts/inter-latin.woff2') format('woff2'); font-weight: 200 600; font-display: swap; }
+    :root {
+      --bg: #ffffff; --fg: #111214; --t2: rgba(0,0,0,.72); --t3: rgba(0,0,0,.55); --line: rgba(0,0,0,.1); --card: #f6f6f7;
+      --accent: #c2410c; --grad: linear-gradient(135deg, #ffb46b, #ff6a2b); --on-grad: #2a0e00; --shot: #e9e9eb;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) { --bg: #000; --fg: #fff; --t2: rgba(255,255,255,.78); --t3: rgba(255,255,255,.55); --line: rgba(255,255,255,.12); --card: #0d0d0e; --accent: #ff9d5c; --shot: #1a1a1c; color-scheme: dark; }
+    }
+    :root[data-theme="dark"] { --bg: #000; --fg: #fff; --t2: rgba(255,255,255,.78); --t3: rgba(255,255,255,.55); --line: rgba(255,255,255,.12); --card: #0d0d0e; --accent: #ff9d5c; --shot: #1a1a1c; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 Inter, 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif; }
+    a { color: var(--accent); }
+    code, kbd { font-family: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; font-size: .9em; }
+    kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--card); }
+    .wrap { max-width: 1000px; margin: 0 auto; padding: 0 16px; }
+    header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 500; color: var(--fg); text-decoration: none; }
+    .brand img { width: 28px; height: 28px; }
+    .toggle { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+    .hero { padding: 40px 0 28px; }
+    .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--t3); }
+    h1 { font-size: clamp(38px, 7vw, 64px); font-weight: 200; letter-spacing: -.04em; line-height: 1.02; margin: 10px 0 14px; }
+    .lede { font-size: 18px; color: var(--t2); max-width: 560px; margin: 0; }
+    .ctas { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 20px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font-weight: 500; text-decoration: none; }
+    .btn.primary { background: var(--grad); color: var(--on-grad); border-color: transparent; font-weight: 600; }
+    .note { margin-top: 12px; font-size: 14px; color: var(--t3); }
+    .five { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 34px 0 10px; }
+    .five a { padding: 12px; border: 1px solid var(--line); border-radius: 10px; text-decoration: none; color: var(--fg); font-size: 13.5px; }
+    .five a b { display: block; font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 400; color: var(--accent); font-size: 12px; margin-bottom: 4px; }
+    section.step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 380px); gap: 40px; align-items: center; padding: 48px 0; border-top: 1px solid var(--line); }
+    .step .n { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--accent); font-size: 13px; }
+    .step h2 { font-size: 30px; font-weight: 300; letter-spacing: -.02em; margin: 6px 0 12px; line-height: 1.15; }
+    .step p { color: var(--t2); margin: 0 0 12px; max-width: 46ch; }
+    .step ol { margin: 0; padding-left: 20px; color: var(--t2); }
+    .step ol li { margin: 6px 0; }
+    .shot { margin: 0; }
+    .shot img { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--line); background: var(--shot); }
+    .shot figcaption { font-size: 12.5px; color: var(--t3); margin-top: 8px; text-align: center; }
+    .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+    .tip { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 14px; color: var(--t2); max-width: 46ch; }
+    .tip b { color: var(--fg); font-weight: 500; }
+    .install { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 8px; }
+    section.step.wide { grid-template-columns: minmax(0, 1fr); }
+    .icard { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+    .icard h3 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
+    .icard ol { font-size: 14.5px; }
+    .help { padding: 48px 0; border-top: 1px solid var(--line); }
+    .help h2 { font-size: 30px; font-weight: 300; letter-spacing: -.02em; margin: 0 0 16px; }
+    details { border: 1px solid var(--line); border-radius: 10px; padding: 0 16px; margin-bottom: 8px; background: var(--card); }
+    summary { cursor: pointer; padding: 14px 0; font-weight: 500; }
+    details p { margin: 0 0 14px; color: var(--t2); }
+    footer { padding: 28px 0 48px; border-top: 1px solid var(--line); font-size: 13px; color: var(--t3); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 760px) {
+      section.step { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 36px 0; }
+      .shot { max-width: 420px; }
+      .five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .install { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="./"><img src="app/icons/icon48.png" alt="">FlopsForge for Colab</a>
+      <button class="toggle" id="theme" type="button" aria-label="Switch light or dark">◐ Light / dark</button>
+    </header>
+
+    <div class="hero">
+      <div class="eyebrow">2-minute guide</div>
+      <h1>Know before<br>you train.</h1>
+      <p class="lede">See how many models your notebook trains and how long it will take, before you run it. Then make it faster and check that accuracy held up.</p>
+      <div class="ctas">
+        <a class="btn primary" id="store" href="#install" hidden>Add to Chrome</a>
+        <a class="btn primary" id="zip" href="app/flopsforge-colab.zip" download>⬇ Download for Chrome</a>
+        <a class="btn" href="app/">Use the web version</a>
+      </div>
+      <p class="note">Free. Runs in your browser. Works with Google Colab in Chrome.</p>
+      <nav class="five" aria-label="Steps">
+        <a href="#install"><b>01</b>Install</a>
+        <a href="#open"><b>02</b>Open Colab</a>
+        <a href="#check"><b>03</b>Speed check</a>
+        <a href="#faster"><b>04</b>Make it faster</a>
+        <a href="#compare"><b>05</b>Compare</a>
+      </nav>
+    </div>
+
+    <section class="step wide" id="install">
+      <div>
+        <div class="n">01</div>
+        <h2>Install it</h2>
+        <div class="install">
+          <div class="icard" id="install-store" hidden>
+            <h3>From the Chrome Web Store</h3>
+            <ol>
+              <li>Click <a id="store2" href="#">Add to Chrome</a>, then <b>Add extension</b>.</li>
+              <li>Click the puzzle piece 🧩 in Chrome's toolbar and pin <b>FlopsForge</b>.</li>
+            </ol>
+          </div>
+          <div class="icard" id="install-zip">
+            <h3>From the download</h3>
+            <ol>
+              <li><a href="app/flopsforge-colab.zip" download>Download</a> and unzip it.</li>
+              <li>Go to <kbd>chrome://extensions</kbd> and turn on <b>Developer mode</b> (top right).</li>
+              <li>Click <b>Load unpacked</b> and pick the unzipped folder.</li>
+              <li>Pin it from the puzzle piece 🧩.</li>
+            </ol>
+          </div>
+          <div class="icard">
+            <h3>School laptop blocks it?</h3>
+            <ol>
+              <li>In Colab: <b>File → Download → .ipynb</b>.</li>
+              <li>Open the <a href="app/">web version</a> and drop the file in.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="step" id="open">
+      <div>
+        <div class="n">02</div>
+        <h2>Open your notebook, click the anvil</h2>
+        <p>Open your Lab 2 notebook in Colab and click the <b>FlopsForge</b> icon. Before you run anything, the panel shows:</p>
+        <ol>
+          <li><b>The total time</b>, and its likely range</li>
+          <li><b>How many models</b> the notebook trains</li>
+          <li><b>Which search</b> takes most of the time</li>
+        </ol>
+        <div class="tip"><b>"Rough guess"</b> means it doesn't know your runtime's speed yet. Step 3 fixes that.</div>
+      </div>
+      <figure class="shot"><img src="img/guide-1-rough.png" alt="Home screen: 8.6 minutes, rough guess, random forest is 96% of the wait" width="880" height="1520" loading="lazy"><figcaption>The pictures use a demo notebook (house prices), not a course lab: 229 models, 8.6 min, mostly the random forest</figcaption></figure>
+    </section>
+
+    <section class="step" id="check">
+      <div>
+        <div class="n">03</div>
+        <h2>Run the 3-second speed check</h2>
+        <ol>
+          <li>Click <b>Copy check</b> in the panel.</li>
+          <li>Paste it into a new cell at the top of your notebook.</li>
+          <li>Run it. <b>Just connected? Run it twice</b>: the first run reads high.</li>
+        </ol>
+        <p style="margin-top:12px">The chip turns to <b>Fitted to your runtime</b>. Once a search prints its own time, FlopsForge uses that too.</p>
+      </div>
+      <div class="pair">
+        <figure class="shot"><img src="img/guide-2-check.png" alt="The speed-check cell with a Copy cell button" width="880" height="1520" loading="lazy"><figcaption>Copy and run</figcaption></figure>
+        <figure class="shot"><img src="img/guide-3-fitted.png" alt="Home screen after the check: 5.4 minutes, fitted to your runtime" width="880" height="1520" loading="lazy"><figcaption>Now: 5.4 min, fitted</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="step" id="why">
+      <div>
+        <div class="n">✱</div>
+        <h2>Why so slow?</h2>
+        <p>Click the slowest search. FlopsForge counts every model it will train:</p>
+        <p style="font-size:22px;color:var(--fg);font-weight:300">combinations × folds + 1 refit</p>
+        <p>Each tile in the picture is one combination; each stripe is one fold. Brighter means slower.</p>
+      </div>
+      <figure class="shot"><img src="img/guide-4-why.png" alt="Why 61 models: 12 combinations times 5 folds plus 1 refit" width="880" height="1800" loading="lazy"><figcaption>12 × 5 + 1 = 61 forests</figcaption></figure>
+    </section>
+
+    <section class="step" id="faster">
+      <div>
+        <div class="n">04</div>
+        <h2>Make it faster</h2>
+        <ol>
+          <li>Open <b>Make it faster</b>. Options are ranked by minutes saved.</li>
+          <li>Read the accuracy note on the one you pick.</li>
+          <li>Click <b>Copy cell</b> and paste it at the <b>end</b> of your notebook. Keep the original.</li>
+          <li>Run it.</li>
+        </ol>
+        <div class="tip"><b>Good to try:</b> <code>n_jobs=-1</code> (use every CPU core), fewer folds, RandomizedSearchCV, HalvingGridSearchCV.</div>
+      </div>
+      <figure class="shot"><img src="img/guide-5-faster.png" alt="Make it faster: tune on a 30% sample first, saves 3.4 minutes" width="880" height="1800" loading="lazy"><figcaption>Each option shows minutes saved and code to paste</figcaption></figure>
+    </section>
+
+    <section class="step" id="compare">
+      <div>
+        <div class="n">05</div>
+        <h2>Compare: faster, but just as accurate?</h2>
+        <p>Open <b>⋯ → Your runs</b> (or the <b>Your runs</b> row at the bottom of the home screen).</p>
+        <ol>
+          <li><b>Estimate vs. real:</b> the estimate shown before each run (outlined bar) next to the real time (orange bar).</li>
+          <li><b>Before vs. after:</b> every version you ran, with its time and best CV score.</li>
+        </ol>
+        <div class="tip"><b>Ask yourself:</b> 3.3× faster for 0.004 less R². Is that worth it? Print <code>best_score_</code> in every run so you can tell.</div>
+      </div>
+      <figure class="shot"><img src="img/guide-7-runs.png" alt="Your runs: estimate vs real bars, and before vs after with time and CV R squared" width="880" height="3400" loading="lazy"><figcaption>The demo notebook run on a laptop, real times and scores. Your runs stay saved even if you edit a cell.</figcaption></figure>
+    </section>
+
+    <section class="step" id="share">
+      <div>
+        <div class="n">✱</div>
+        <h2>Share your numbers? You choose.</h2>
+        <p>The first time it saves a run, FlopsForge asks whether to send your run numbers to the class research sheet.</p>
+        <ol>
+          <li><b>Sent:</b> estimates, real times, CV scores, model settings, data size.</li>
+          <li><b>Never sent:</b> your code, variable names, notebook text, or who you are.</li>
+        </ol>
+        <p style="margin-top:12px">Change it any time under <b>⋯ → Your runs</b>. <a href="privacy.html">Privacy details</a></p>
+      </div>
+      <figure class="shot"><img src="img/guide-6-consent.png" alt="Share anonymous run numbers? Share or No thanks" width="880" height="1520" loading="lazy"><figcaption>Nothing is sent unless you click Share</figcaption></figure>
+    </section>
+
+    <div class="help" id="help">
+      <h2>Stuck?</h2>
+      <details><summary>The panel says "Open a Colab notebook"</summary><p>Click into your Colab tab. The panel follows whichever tab is in front.</p></details>
+      <details><summary>It still says "Rough guess"</summary><p>Run the speed check from step 3 (twice if you just connected). Or run any search that prints its time.</p></details>
+      <details><summary>A search shows "time needs data size"</summary><p>Add <code>print(X_train.shape)</code> after your split and run it, or enter rows and columns under <b>⋯ → Training data size</b>.</p></details>
+      <details><summary>The numbers didn't update after I ran a cell</summary><p>It re-reads every 3 seconds. If it's stuck, use <b>⋯ → Read the notebook again</b>.</p></details>
+      <details><summary>"Your runs" is empty</summary><p>A run is saved once its search finishes. Print the time it took (for example with <code>time.perf_counter()</code>) to see estimate vs. real.</p></details>
+      <details><summary>Can't install extensions on this computer</summary><p>Use the <a href="app/">web version</a>: download your notebook from Colab (<b>File → Download → .ipynb</b>) and drop it in. Drop it again after running cells to update.</p></details>
+    </div>
+
+    <footer>
+      <span>FlopsForge for Colab · estimates, not guarantees</span>
+      <span><a href="privacy.html">Privacy</a> · <a href="app/">Web version</a></span>
+    </footer>
+  </div>
+  <script>
+    // Chrome Web Store link: set once the listing is approved; the Add to Chrome buttons appear then.
+    var STORE_URL = '';
+    (function () {
+      var root = document.documentElement;
+      try { var t = localStorage.getItem('ff-site-theme'); if (t) root.dataset.theme = t; } catch (e) {}
+      document.getElementById('theme').addEventListener('click', function () {
+        var dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('ff-site-theme', root.dataset.theme); } catch (e) {}
+      });
+      if (STORE_URL) {
+        ['store', 'store2'].forEach(function (id) { var a = document.getElementById(id); a.href = STORE_URL; a.target = '_blank'; a.rel = 'noopener'; a.hidden = false; });
+        document.getElementById('install-store').hidden = false;
+        document.getElementById('zip').classList.remove('primary');
+        document.getElementById('zip').textContent = '⬇ Download instead';
+      }
+    })();
+  </script>
+</body>
+</html>
