@@ -895,8 +895,8 @@ function dataCard(r, mode) {
   const known = r.items.filter(i => i.data.known);
   const first = known[0];
   const guess = r.dataGuess;
-  const rowsIn = h('input', { type: 'number', min: '2', inputmode: 'numeric', placeholder: 'e.g. 13903', value: (state.data && state.data.rows) || (mode === 'edit' && first ? first.data.rows : '') || (guess && mode !== 'edit' ? guess.rows : '') || '' });
-  const colsIn = h('input', { type: 'number', min: '1', inputmode: 'numeric', placeholder: 'e.g. 12', value: (state.data && state.data.cols) || (mode === 'edit' && first ? first.data.cols : '') || (guess && mode !== 'edit' ? guess.cols : '') || '' });
+  const rowsIn = h('input', { type: 'number', min: '2', inputmode: 'numeric', placeholder: 'e.g. 20000', value: (state.data && state.data.rows) || (mode === 'edit' && first ? first.data.rows : '') || (guess && mode !== 'edit' ? guess.rows : '') || '' });
+  const colsIn = h('input', { type: 'number', min: '1', inputmode: 'numeric', placeholder: 'e.g. 10', value: (state.data && state.data.cols) || (mode === 'edit' && first ? first.data.cols : '') || (guess && mode !== 'edit' ? guess.cols : '') || '' });
   const missing = r.items.filter(i => i.est.needsData);
   return h('form', {
     class: 'card hot',
@@ -945,7 +945,9 @@ function dataCheckCard(r, mode) {
     state.showDataCode ? h('pre', { class: 'code' }, dc.code) : null,
     h('div', { class: 'btn-row' },
       h('button', { class: 'btn primary medium', onclick: e => copyText(dc.code, e.currentTarget) }, icon('copy', 2), h('span', { class: 'label' }, 'Copy cell')),
-      h('button', { class: 'btn medium', 'aria-expanded': String(!!state.showDataCode), onclick: () => { state.showDataCode = !state.showDataCode; render(); } }, state.showDataCode ? 'Hide code' : 'See code')));
+      // Colab doesn't number cells, so take the student there
+      dc.afterIndex != null && canJump() ? h('button', { class: 'btn medium', title: 'Show this cell in the notebook', onclick: () => scrollToCell(state.tabId, dc.afterIndex) }, icon('target', 1.8), `Show cell ${dc.afterCell}`) : null),
+    h('button', { class: 'text-btn', style: { alignSelf: 'flex-start' }, 'aria-expanded': String(!!state.showDataCode), onclick: () => { state.showDataCode = !state.showDataCode; render(); } }, state.showDataCode ? 'Hide code' : 'See code'));
 }
 
 // The variable a search fits on, for a print(...shape) line. Only a plain name: the shape printed for an

@@ -251,7 +251,7 @@ export function estimate(spec, data, machine) {
   const trainScore = !!spec.returnTrainScore;
   const unitProbe = costFor(model, n, Math.ceil(n / 5), data);
   if (unitProbe.sparseOneHot) {
-    notes.push('Your OneHotEncoder hands the trees a sparse matrix, which they train on much more slowly: 6-9x slower for deep trees and about 2x for shallow ones, in a test on data shaped like Lab 2. This estimate doesn\'t include that, so expect longer. To avoid it, add `sparse_threshold=0` to the ColumnTransformer (or use `OneHotEncoder(sparse_output=False)`).');
+    notes.push('Your OneHotEncoder hands the trees a sparse matrix, which they train on much more slowly: 6-9x slower for deep trees and about 2x for shallow ones, in a test on a coursework-sized table (14,000 rows). This estimate doesn\'t include that, so expect longer. To avoid it, add `sparse_threshold=0` to the ColumnTransformer (or use `OneHotEncoder(sparse_output=False)`).');
   }
   const fe = finalEstimator(model);
   const innerJobs = unitProbe.innerJobs;

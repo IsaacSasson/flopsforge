@@ -380,7 +380,7 @@ function planDataCheck(cells, cellsToSkip, items, cellNo) {
   }
   if (!pick.size) return null;
   const names = [...new Set([...pick.values()].map(f => f.finalName))];
-  return { names, afterCell: cellNo.get(after()) ?? null, code: dataCheckSnippet(names), urgent: want.some(i => i.est.needsData) };
+  return { names, afterCell: cellNo.get(after()) ?? null, afterIndex: after(), code: dataCheckSnippet(names), urgent: want.some(i => i.est.needsData) };
 }
 
 // variedKeys: parameters a search or curve changes, so the label doesn't claim one fixed value
