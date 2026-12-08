@@ -125,22 +125,6 @@ export const DATASET_LOADERS = {
   load_linnerud: { rows: 20, cols: 3, task: 'regression' },
 };
 
-// CSV files the engine recognizes by file name (matched on the basename)
-export const KNOWN_FILES = {
-  'hour.csv': {
-    title: 'the UCI Bike Sharing hourly data',
-    rows: 17379,
-    columns: ['instant', 'dteday', 'season', 'yr', 'mnth', 'hr', 'holiday', 'weekday', 'workingday', 'weathersit', 'temp', 'atemp', 'hum', 'windspeed', 'casual', 'registered', 'cnt'],
-    cardinality: { season: 4, yr: 2, mnth: 12, hr: 24, holiday: 2, weekday: 7, workingday: 2, weathersit: 4 },
-  },
-  'day.csv': {
-    title: 'the UCI Bike Sharing daily data',
-    rows: 731,
-    columns: ['instant', 'dteday', 'season', 'yr', 'mnth', 'holiday', 'weekday', 'workingday', 'weathersit', 'temp', 'atemp', 'hum', 'windspeed', 'casual', 'registered', 'cnt'],
-    cardinality: { season: 4, yr: 2, mnth: 12, holiday: 2, weekday: 7, workingday: 2, weathersit: 3 },
-  },
-};
-
 export const LIB_ALIASES = {
   np: 'numpy', pd: 'pandas', plt: 'matplotlib.pyplot', sns: 'seaborn',
 };

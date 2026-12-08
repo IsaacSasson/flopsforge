@@ -40,6 +40,7 @@ const state = {
   lastRevealed: null,
   data: null,
   editingData: false,
+  showDataCode: false,
   lastRead: null,
   theme: null, // null follows the computer; 'light' | 'dark' once the student picks one
 };
@@ -588,7 +589,7 @@ function homeView(r) {
   const phase = !executed.length ? 'before' : pending.length ? 'still' : 'done';
   const out = [];
   if (!ok.length && r.needsData) {
-    out.push(needsDataHero(r), dataCard(r, 'hero'));
+    out.push(needsDataHero(r), dataCheckCard(r, 'hero'));
     out.push(sectionHead('Your searches'), rowsList(r, r.items, 'before'));
     out.push(footnotes(r));
     if (r.issues.length) out.push(issuesSection(r));
@@ -598,8 +599,8 @@ function homeView(r) {
   if (phase !== 'done' && ok.length) out.push(actionButtons(r, phase === 'still' ? pending : ok));
   out.push(consentCard());
   out.push(calibrationBlock(r, phase));
-  if (r.needsData) out.push(dataCard(r, 'urgent'));
-  else if (state.editingData) out.push(dataCard(r, 'edit'));
+  if (r.needsData || r.dataCheck) out.push(dataCheckCard(r, r.needsData ? 'urgent' : 'soft'));
+  if (state.editingData && !r.needsData) out.push(dataCard(r, 'edit'));
   for (const it of r.items.filter(i => i.compare)) {
     out.push(sectionHead('Before vs. after'), compareCard(it));
   }
@@ -887,7 +888,7 @@ function needsDataHero(r) {
   return h('section', { class: 'hero' },
     eyebrow('one thing missing'),
     h('h1', { style: { marginTop: '14px', fontSize: '26px', lineHeight: '1.25', fontWeight: '300', letterSpacing: '-0.015em' } }, 'How big is your training data?'),
-    h('p', { class: 'lede', style: { fontSize: '14.5px' } }, rich(`FlopsForge found **${n} search${n === 1 ? '' : 'es'}**, but it can't tell how many rows and columns ${n === 1 ? 'it trains' : 'they train'} on. Without that, there's no time.`)));
+    h('p', { class: 'lede', style: { fontSize: '14.5px' } }, rich(`FlopsForge found **${n} search${n === 1 ? '' : 'es'}**, but your code doesn't show how many rows and columns ${n === 1 ? 'it trains' : 'they train'} on. Without that, there's no time.`)));
 }
 
 function dataCard(r, mode) {
@@ -920,9 +921,31 @@ function dataCard(r, mode) {
     h('button', { type: 'submit', class: 'btn primary full' }, mode === 'edit' ? 'Use these' : 'Estimate the time'),
     mode === 'edit' ? h('button', { type: 'button', class: 'btn full', onclick: () => { state.editingData = false; render(); } }, 'Cancel')
       : state.data ? h('button', { type: 'button', class: 'btn full', onclick: () => { state.data = null; analyze(); render(); } }, 'Reset') : null),
-  h('div', { style: { paddingTop: '12px', borderTop: '1px solid var(--line)' } },
+  mode === 'edit' ? null : h('div', { style: { paddingTop: '12px', borderTop: '1px solid var(--line)' } },
     h('p', { class: 'small' }, 'Or paste this in a new cell and run it. FlopsForge picks it up by itself.'),
     codeLine(`print(${shapeTarget(missing[0] || first)}.shape)`)));
+}
+
+// The data cell (engine/datacheck.js): when the code doesn't show how big the training data is, or how many
+// of a one-hot encoded table's columns are 0/1 (cheap for trees), the student runs a cell that measures it.
+// The rows-and-columns form stays under ⋯ → Training data size, and for code where no variable can be named.
+function dataCheckCard(r, mode) {
+  const dc = r.dataCheck;
+  if (!dc) return dataCard(r, mode === 'soft' ? 'urgent' : mode);
+  const names = dc.names.map(n => `\`${n}\``).join(' and ');
+  const where = dc.afterCell ? `below cell ${dc.afterCell}` : 'below the cell that makes your training data';
+  const missing = r.items.filter(i => i.est.needsData).length;
+  const title = mode === 'soft' ? 'Count the 0/1 columns' : mode === 'hero' ? 'Run one cell to measure it' : `${missing} search${missing === 1 ? ' needs' : 'es need'} your data size`;
+  const what = mode === 'soft'
+    ? 'Your data was one-hot encoded, and trees split 0/1 columns much faster than others. This cell counts them, so the tree estimates can use that.'
+    : `It prints how big ${names} ${dc.names.length === 1 ? 'is' : 'are'}, and FlopsForge reads it from your notebook.`;
+  return h('section', { class: mode === 'soft' ? 'card' : 'card hot' },
+    h('div', { class: 'card-head' }, icon('table', 1.7), h('h2', {}, title)),
+    h('p', {}, rich(`Copy it, paste it **${where}**, and run it. ${what}`)),
+    state.showDataCode ? h('pre', { class: 'code' }, dc.code) : null,
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn primary medium', onclick: e => copyText(dc.code, e.currentTarget) }, icon('copy', 2), h('span', { class: 'label' }, 'Copy cell')),
+      h('button', { class: 'btn medium', 'aria-expanded': String(!!state.showDataCode), onclick: () => { state.showDataCode = !state.showDataCode; render(); } }, state.showDataCode ? 'Hide code' : 'See code')));
 }
 
 // The variable a search fits on, for a print(...shape) line. Only a plain name: the shape printed for an
@@ -1052,7 +1075,7 @@ function searchView(it, r) {
   const parts = [detailHead(it, r)];
   if (!it.est.ok) {
     parts.push(h('div', { class: 'notice' }, icon('alert', 1.8), h('span', {}, it.est.needsData ? 'FlopsForge can\'t tell how much data this search trains on.' : it.est.reason)));
-    if (it.est.needsData) parts.push(dataCard(r, 'urgent'));
+    if (it.est.needsData) parts.push(dataCheckCard(r, 'urgent'));
     return parts;
   }
   parts.push(dataLine(it));

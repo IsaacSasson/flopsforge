@@ -5,7 +5,8 @@ import { estimate, paramSpace, resolveModel, modelLabel, finalEstimator } from '
 import { PROFILES, REFERENCE_MACHINE, SPEED_CHECK_MARKER, SPEED_CHECK_VERSION, SPEED_CHECK_REF_SECONDS } from './cost.js';
 import { buildLevers } from './levers.js';
 import { fitsFormula, whyLines, breakdownView } from './explain.js';
-import { ESTIMATORS, KNOWN_FILES } from './sklearn.js';
+import { ESTIMATORS } from './sklearn.js';
+import { dataCheckSnippet, DATA_CHECK_MARKER } from './datacheck.js';
 import { fmtInt } from './format.js';
 import { cellOutputs } from './outputs.js';
 
@@ -64,33 +65,28 @@ function frameDescription(fr) {
   return base || 'the notebook';
 }
 
-// How many columns hold only two values (0/1 flags, get_dummies columns), when the names are known.
-// Trees treat those as cheap (see treeColumnWeight in cost.js).
-function binaryColumns(fr) {
-  if (!is(fr, 'frame') || !Array.isArray(fr.columns) || fr.columns.length !== fr.cols) return null;
-  const known = Object.values(KNOWN_FILES).find(k => fr.columns.some(c => k.columns.includes(c) || k.cardinality[String(c).replace(/_[^_]+$/, '')]));
-  if (!known) return null;
-  return fr.columns.filter(c => known.cardinality[c] === 2 || (!known.columns.includes(c) && known.cardinality[String(c).replace(/_[^_]+$/, '')])).length;
-}
 
 // The data a fit sees must be traced from the code (or printed shapes) or entered by the student.
 // Guessing it from another frame in the notebook produces confident nonsense, so unknown means ask.
-// fullRows: a dataset's source -> its rows before any split or sample (from the interpreter)
-function resolveData(X, options, fullRows) {
+function resolveData(X, options) {
   const o = options.data || {};
   if (o.force && isNum(o.rows) && isNum(o.cols)) return { rows: o.rows, cols: o.cols, source: 'entered by you', classes: o.classes || 2, known: true };
   let rows = is(X, 'frame') || is(X, 'series') ? X.rows : null;
   let cols = is(X, 'frame') ? X.cols : is(X, 'series') && isNum(X.rows) ? 1 : null;
   let source = is(X, 'frame') || is(X, 'series') ? frameDescription(X) : null;
-  // Under 45% of the dataset's rows is a sample the student took (a train split keeps 70-80%), so it is
-  // already a speed-up and shouldn't be suggested again
-  const full = is(X, 'frame') && fullRows ? fullRows.get(X.source) : null;
-  const sampleOf = isNum(full) && isNum(rows) && rows < full * 0.45 ? rows / full : null;
-  if (sampleOf) source = X.shapeSource ? `${X.shapeSource}, a ${Math.round(sampleOf * 100)}% sample of ${X.source}` : `a ${Math.round(sampleOf * 100)}% sample of ${X.source}`;
+  // A sample the student took (df.sample, a row slice, a train split under 45%) is already a speed-up, so it
+  // isn't suggested again. `keep` is the share of the loaded dataset's rows, when the code shows it.
+  const keep = is(X, 'frame') && isNum(X.keep) ? X.keep : null;
+  const sampled = is(X, 'frame') && !!X.sampled && (keep == null || keep < 0.45);
+  if (sampled) {
+    const what = `${keep != null ? `a ${Math.round(keep * 100)}%` : 'a'} sample of ${X.source || 'your data'}`;
+    source = X.shapeSource ? `${X.shapeSource}, ${what}` : what;
+  }
   if (!isNum(rows) && isNum(o.rows)) { rows = o.rows; source = 'entered by you'; }
   if (!isNum(cols) && isNum(o.cols)) { cols = o.cols; source = 'entered by you'; }
-  const binary = source === 'entered by you' ? null : binaryColumns(X);
-  return { rows, cols, binary, source: source || 'unknown', classes: o.classes || 2, known: isNum(rows) && isNum(cols), sampleOf: source === 'entered by you' ? null : sampleOf, fullRows: sampleOf ? full : null };
+  const own = source !== 'entered by you';
+  const binary = own && is(X, 'frame') && isNum(X.binary) ? X.binary : null;
+  return { rows, cols, binary, source: source || 'unknown', classes: o.classes || 2, known: isNum(rows) && isNum(cols), sampled: own && sampled, keep: own ? keep : null, encoded: own && is(X, 'frame') && !!X.encoded };
 }
 
 function textOf(v) {
@@ -126,7 +122,7 @@ export function analyzeNotebook(nb, options = {}) {
     const model = resolveModel(s.estimator);
     const space = paramSpace(s.grid);
     const ev = s.fits[0];
-    const data = resolveData(ev.X, options, run.fullRows);
+    const data = resolveData(ev.X, options);
     const kind = SEARCH_KIND[s.cls] || 'grid';
     const spec = {
       kind,
@@ -174,7 +170,7 @@ export function analyzeNotebook(nb, options = {}) {
     const model = resolveModel(e.model);
     if (!model) continue;
     const ev = e.fits[0];
-    const data = resolveData(ev.X, options, run.fullRows);
+    const data = resolveData(ev.X, options);
     const kind = e.kind === 'fit' ? 'fit' : e.kind === 'validation_curve' ? 'validation_curve' : e.kind === 'learning_curve' ? 'learning_curve' : 'cv';
     const spec = { kind, model, cv: e.cv, searchJobs: isNum(e.nJobs) ? e.nJobs : null, returnTrainScore: e.returnTrainScore, paramName: e.paramName, paramRange: e.paramRange, trainSizes: e.trainSizes };
     items.push({
@@ -201,9 +197,11 @@ export function analyzeNotebook(nb, options = {}) {
 
   // estimates at reference speed (with this machine's parallelism)
   for (const item of items) {
-    item.est = item.data.known ? estimate(item.spec, item.data, machine) : { ok: false, reason: 'The size of the training data is unknown. Enter it under "Data" below.', needsData: true };
+    item.est = item.data.known ? estimate(item.spec, item.data, machine) : { ok: false, reason: 'The size of the training data is unknown. Run the data cell to measure it.', needsData: true };
     if (item.est.ok) item.est.refSeconds *= item.fitCount;
   }
+
+  const dataCheck = planDataCheck(cells, cellsToSkip, items, cellNo);
 
   // link printed timings to the fits they cover
   const owner = new Map();
@@ -336,8 +334,53 @@ export function analyzeNotebook(nb, options = {}) {
     issues: run.issues,
     cells: run.cells.map(c => ({ ...c, cellNumber: cellNo.get(c.index) })),
     needsData: items.some(i => i.est.needsData),
+    dataCheck,
     dataGuess: fallbackFrame,
   };
+}
+
+// The data cell (datacheck.js) for searches whose data size the code doesn't show, and for tree searches on
+// one-hot encoded data, where the count of 0/1 columns changes the time a lot (see treeColumnWeight).
+// Which variable to measure: the training data itself if it exists before the search's cell runs. When it's
+// made in the search's own cell (a sample taken right before fitting), an earlier variable it comes from,
+// if a trial run shows its size can be traced from there; a student can run the cell without the search.
+const TREE_FAMILIES = new Set(['tree', 'forest', 'extratrees', 'gboost']);
+function planDataCheck(cells, cellsToSkip, items, cellNo) {
+  const famOf = it => it.est.family || ((ESTIMATORS[(finalEstimator(it.spec.model) || {}).cls] || {}).family);
+  const wantsBinary = it => TREE_FAMILIES.has(famOf(it)) && it.data.encoded;
+  const want = items.filter(i => i.est.needsData || (i.est.ok && wantsBinary(i) && !isNum(i.data.binary)));
+  if (!want.length) return null;
+  const position = new Map(cells.map((c, i) => [c.index, i]));
+  // would measuring `fr` (by its name, right after the cell that makes it) tell this item's data size?
+  const traces = (it, fr) => {
+    const at = position.get(fr.cellIndex);
+    if (at == null) return false;
+    const probe = { index: fr.cellIndex + 0.5, displayIndex: 0, outputs: [{ output_type: 'stream', name: 'stdout', text: `FlopsForge data: ${fr.finalName} 100000 x 1000, 0 two-value columns
+` }], executionCount: 1, source: `# ${DATA_CHECK_MARKER}` };
+    const run = interpretNotebook([...cells.slice(0, at + 1), probe, ...cells.slice(at + 1)]);
+    const s = [...run.searches, ...run.evaluations].find(x => x.id === it.id && !cellsToSkip.has(x.cell));
+    const X = s && s.fits[0] && s.fits[0].X;
+    return is(X, 'frame') && isNum(X.rows) && isNum(X.cols) && (!wantsBinary(it) || isNum(X.binary));
+  };
+  const lineage = fr => { const out = []; for (let f = fr; is(f, 'frame'); f = f.parent) if (f.finalName && !out.includes(f)) out.push(f); return out; };
+  const pick = new Map(); // item -> frame to measure
+  for (const it of want) {
+    const ev = it.fitEvents[0];
+    const chain = lineage(ev.X);
+    const own = chain[0] && chain[0] === ev.X ? chain[0] : null;
+    let choice = own && own.cellIndex < ev.cell ? own : null;
+    if (!choice) choice = chain.find(f => f !== own && f.cellIndex < ev.cell && traces(it, f)) || own || chain.find(f => traces(it, f)) || null;
+    if (choice) pick.set(it, choice);
+  }
+  // an earlier variable only helps if the cell can go before the search; otherwise measure the data itself
+  const after = () => Math.max(...[...pick.values()].map(f => f.cellIndex));
+  for (const [it, f] of pick) {
+    const own = it.fitEvents[0].X;
+    if (f !== own && own.finalName && after() >= it.fitEvents[0].cell) pick.set(it, own);
+  }
+  if (!pick.size) return null;
+  const names = [...new Set([...pick.values()].map(f => f.finalName))];
+  return { names, afterCell: cellNo.get(after()) ?? null, code: dataCheckSnippet(names), urgent: want.some(i => i.est.needsData) };
 }
 
 // variedKeys: parameters a search or curve changes, so the label doesn't claim one fixed value

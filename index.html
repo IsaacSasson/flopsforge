@@ -126,12 +126,13 @@
       <div>
         <div class="n">02</div>
         <h2>Open your notebook, click the anvil</h2>
-        <p>Open your Lab 2 notebook in Colab and click the <b>FlopsForge</b> icon. Before you run anything, the panel shows:</p>
+        <p>Open your notebook in Colab and click the <b>FlopsForge</b> icon. It shows:</p>
         <ol>
           <li><b>The total time</b>, and its likely range</li>
           <li><b>How many models</b> the notebook trains</li>
           <li><b>Which search</b> takes most of the time</li>
         </ol>
+        <div class="tip"><b>Asks how big your data is?</b> Your code loads a file, and its size isn't in the code. Click <b>Copy cell</b>, paste it below the cell it names, and run it. It measures your training data in a second.</div>
         <div class="tip"><b>"Rough guess"</b> means it doesn't know your runtime's speed yet. Step 3 fixes that.</div>
       </div>
       <figure class="shot"><img src="img/guide-1-rough.png" alt="Home screen: 8.6 minutes, rough guess, random forest is 96% of the wait" width="880" height="1520" loading="lazy"><figcaption>The pictures use a demo notebook (house prices), not a course lab: 229 models, 8.6 min, mostly the random forest</figcaption></figure>
@@ -212,7 +213,7 @@
       <h2>Stuck?</h2>
       <details><summary>The panel says "Open a Colab notebook"</summary><p>Click into your Colab tab. The panel follows whichever tab is in front.</p></details>
       <details><summary>It still says "Rough guess"</summary><p>Run the speed check from step 3 (twice if you just connected). Or run any search that prints its time.</p></details>
-      <details><summary>A search shows "time needs data size"</summary><p>Add <code>print(X_train.shape)</code> after your split and run it, or enter rows and columns under <b>⋯ → Training data size</b>.</p></details>
+      <details><summary>A search shows "time needs data size"</summary><p>Copy the data cell from the panel, paste it below the cell it names, and run it. Or enter rows and columns under <b>⋯ → Training data size</b>.</p></details>
       <details><summary>The numbers didn't update after I ran a cell</summary><p>It re-reads every 3 seconds. If it's stuck, use <b>⋯ → Read the notebook again</b>.</p></details>
       <details><summary>"Your runs" is empty</summary><p>A run is saved once its search finishes. Print the time it took (for example with <code>time.perf_counter()</code>) to see estimate vs. real.</p></details>
     </div>

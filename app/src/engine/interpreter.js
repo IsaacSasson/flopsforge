@@ -2,7 +2,8 @@
 // to know what will be trained, on how much data, and what the notebook printed about it.
 
 import { parseCell, parseExpressionText } from './parser.js';
-import { ESTIMATORS, SEARCHES, CV_FUNCS, SPLITTERS, DATASET_LOADERS, KNOWN_FILES, makePipelineNames } from './sklearn.js';
+import { ESTIMATORS, SEARCHES, CV_FUNCS, SPLITTERS, DATASET_LOADERS, makePipelineNames } from './sklearn.js';
+import { DATA_CHECK_MARKER, DATA_LINE } from './datacheck.js';
 import {
   cellOutputs, OutputCursor, parseNumberText, parseShapeText, parseTimedelta, parseWallTime,
   parseFrameRepr, parseInfo, parseVerbose,
@@ -98,7 +99,6 @@ class Interpreter {
     this.issues = [];
     this.cellInfo = [];
     this.frameSeq = 0;
-    this.fullRows = new Map(); // a dataset's source -> its row count before any split or sample
     this.searchSeq = 0;
     this.callDepth = 0;
     this.srcStack = [];
@@ -111,13 +111,23 @@ class Interpreter {
       s.globalName = null;
       for (const [k, v] of this.globals) if (v === s) { s.globalName = k; if (k === s.varName) break; }
     }
+    // The variable holding each fit's training data, for the data cell: the global bound to that very frame
+    // (a helper function's parameter X is X_train outside), else the name the fit call starts with
+    // a frame still bound to its first name at the end can be measured by that name anywhere after it's made
+    for (const [k, v] of this.globals) if (is(v, 'frame') && v.boundAs === k) v.finalName = k;
+    for (const ev of [...this.searches, ...this.evaluations].flatMap(s => s.fits || [])) {
+      ev.xName = null;
+      for (const [k, v] of this.globals) if (v === ev.X) { ev.xName = k; ev.xCell = v.cell; break; }
+      const lead = !ev.xName && ev.xText ? /^[A-Za-z_]\w*/.exec(ev.xText) : null;
+      const g = lead ? this.globals.get(lead[0]) : null;
+      if (is(g, 'frame') || is(g, 'series')) { ev.xName = lead[0]; ev.xCell = g.cell ?? null; }
+    }
     return {
       searches: this.searches,
       evaluations: this.evaluations,
       timings: this.timings,
       issues: this.issues,
       cells: this.cellInfo,
-      fullRows: this.fullRows,
     };
   }
 
@@ -145,15 +155,19 @@ class Interpreter {
       interrupted: outs.errors.some(e => /KeyboardInterrupt/.test(e.ename)),
       errored: outs.errors.length > 0,
     };
-    const parsed = parseCell(c.source);
-    if (parsed.error) this.issue('parse', `Couldn't read part of this cell: ${parsed.error}`);
-    this.srcStack.push(c.source);
-    try {
-      this.execBlock(parsed.stmts, true);
-    } catch (err) {
-      if (!(err instanceof ReturnSignal)) this.issue('internal', `Stopped reading this cell early (${err.message})`);
-    } finally {
-      this.srcStack.pop();
+    if (c.source.includes(DATA_CHECK_MARKER)) {
+      this.readDataCheck(outs.stdout);
+    } else {
+      const parsed = parseCell(c.source);
+      if (parsed.error) this.issue('parse', `Couldn't read part of this cell: ${parsed.error}`);
+      this.srcStack.push(c.source);
+      try {
+        this.execBlock(parsed.stmts, true);
+      } catch (err) {
+        if (!(err instanceof ReturnSignal)) this.issue('internal', `Stopped reading this cell early (${err.message})`);
+      } finally {
+        this.srcStack.pop();
+      }
     }
     this.cell.lastStmt = this.stmt;
 
@@ -321,6 +335,8 @@ class Interpreter {
 
   setName(name, value) {
     this.scopes[this.scopes.length - 1].set(name, value);
+    // the first global name a frame gets, for the data cell (which prints variables by name)
+    if (this.scopes.length === 1 && is(value, 'frame') && !value.boundAs) value.boundAs = name;
   }
 
   // Text a new top-level cell can use for this argument. Inside a helper function the argument may be a
@@ -621,7 +637,7 @@ class Interpreter {
         case 'shape': return isNum(obj.rows) && isNum(obj.cols) ? pyTuple([obj.rows, obj.cols]) : { t: 'shapeof', of: obj };
         case 'columns': return obj.columns ? pyList(obj.columns.slice()) : U('columns');
         case 'values': return this.frameCopy(obj);
-        case 'T': return this.frame(obj.cols, obj.rows, null, obj.source);
+        case 'T': return this.frame(obj.cols, obj.rows, null, obj);
         case 'iloc': case 'loc': return { t: 'indexer', of: obj, kind: attr };
         default:
           if (obj.columns && obj.columns.includes(attr)) return { t: 'series', rows: obj.rows };
@@ -680,14 +696,17 @@ class Interpreter {
       if (typeof idx === 'string') return { t: 'series', rows: obj.rows, column: idx };
       if (is(idx, 'list')) {
         const names = idx.items.filter(x => typeof x === 'string');
-        return this.frame(obj.rows, names.length, names.length === idx.items.length ? names : null, obj.source);
+        return this.frame(obj.rows, names.length, names.length === idx.items.length ? names : null, obj);
       }
-      if (is(idx, 'slice')) return this.frame(isNum(obj.rows) ? sliceCount(obj.rows, idx) : null, obj.cols, obj.columns, obj.source);
-      return this.frame(null, obj.cols, obj.columns, obj.source); // boolean filter
+      if (is(idx, 'slice')) {
+        const rows = isNum(obj.rows) ? sliceCount(obj.rows, idx) : isNum(idx.upper) && idx.upper > 0 && !isNum(idx.lower) ? idx.upper : null;
+        return isNum(idx.lower) || isNum(idx.upper) ? this.sampleOf(obj, rows) : this.frame(rows, obj.cols, obj.columns, obj);
+      }
+      return this.frame(null, obj.cols, obj.columns, obj); // boolean filter
     }
     if (is(obj, 'indexer')) return this.indexerSubscript(obj, idx, indexNode);
     // x[:, np.newaxis] / x[:, None] turns a 1-D array into one column
-    if (is(obj, 'series') && is(idx, 'tuple') && idx.items.length === 2 && is(idx.items[0], 'slice')) return this.frame(obj.rows, 1, null, obj.source);
+    if (is(obj, 'series') && is(idx, 'tuple') && idx.items.length === 2 && is(idx.items[0], 'slice')) return this.frame(obj.rows, 1, null, obj);
     if (is(obj, 'series') && is(idx, 'slice')) return { ...obj, rows: isNum(obj.rows) ? sliceCount(obj.rows, idx) : null };
     if (is(obj, 'shapeof')) {
       if (idx === 0) return { t: 'dim', of: obj.of, axis: 0 };
@@ -706,24 +725,26 @@ class Interpreter {
       colSel = idx.items[1];
     }
     let rows = fr.rows;
+    const rowSlice = is(rowSel, 'slice') && (isNum(rowSel.lower) || isNum(rowSel.upper));
     if (is(rowSel, 'slice') && isNum(fr.rows)) rows = sliceCount(fr.rows, rowSel);
+    else if (rowSlice && isNum(rowSel.upper) && rowSel.upper > 0 && !isNum(rowSel.lower)) rows = rowSel.upper;
     else if (isNum(rowSel)) return { t: 'series', rows: fr.cols };
     else if (!is(rowSel, 'slice')) rows = null;
-    if (colSel === null) return this.frame(rows, fr.cols, fr.columns, fr.source);
+    if (colSel === null) return rowSlice ? this.sampleOf(fr, rows) : this.frame(rows, fr.cols, fr.columns, fr);
     if (isNum(colSel) || typeof colSel === 'string') return { t: 'series', rows };
     if (is(colSel, 'slice')) {
       if (ix.kind === 'iloc' && isNum(fr.cols)) {
         const cols = sliceCount(fr.cols, colSel);
         const names = fr.columns ? sliceItems(fr.columns, colSel) : null;
-        return this.frame(rows, cols, names, fr.source);
+        return this.frame(rows, cols, names, fr);
       }
-      return this.frame(rows, null, null, fr.source);
+      return this.frame(rows, null, null, fr);
     }
     if (is(colSel, 'list')) {
       const names = colSel.items.every(x => typeof x === 'string') ? colSel.items : null;
-      return this.frame(rows, colSel.items.length, names, fr.source);
+      return this.frame(rows, colSel.items.length, names, fr);
     }
-    return this.frame(rows, null, null, fr.source);
+    return this.frame(rows, null, null, fr);
   }
 
   // ---------- calls ----------
@@ -902,7 +923,7 @@ class Interpreter {
     if (name === 'make_classification' || name === 'make_regression' || name === 'make_blobs' || name === 'make_friedman1') {
       const rows = isNum(kwargs.n_samples) ? kwargs.n_samples : 100;
       const cols = isNum(kwargs.n_features) ? kwargs.n_features : name === 'make_regression' ? 100 : name === 'make_friedman1' ? 10 : name === 'make_blobs' ? 2 : 20;
-      return pyTuple([this.frame(rows, cols, null, `sklearn.datasets.${name}`), { t: 'series', rows }]);
+      return pyTuple([this.rootFrame(rows, cols, null, `sklearn.datasets.${name}`), { t: 'series', rows }]);
     }
     if (/^(pandas\.)?read_(csv|excel|parquet|table|json|feather)$/.test(qual) || /^read_(csv|excel|parquet|table|json|feather)$/.test(name)) {
       return this.readFile(args[0] ?? kwargs.filepath_or_buffer ?? kwargs.io);
@@ -960,7 +981,7 @@ class Interpreter {
     }
     if (!shape) return U('array shape');
     if (shape.length === 1) return { t: 'series', rows: shape[0], source: `a generated array of ${shape[0]} values` };
-    if (shape.length === 2) return this.frame(shape[0], shape[1], null, `a generated ${shape[0]} × ${shape[1]} array`);
+    if (shape.length === 2) return this.rootFrame(shape[0], shape[1], null, `a generated ${shape[0]} × ${shape[1]} array`);
     return U('array shape');
   }
 
@@ -1060,7 +1081,7 @@ class Interpreter {
     if (is(obj, 'series')) {
       if (attr === 'reshape') {
         const shape = args.length === 1 && iterItems(args[0]) ? iterItems(args[0]) : args;
-        if (shape.length === 2 && (shape[1] === 1) && (shape[0] === -1 || shape[0] === obj.rows)) return this.frame(obj.rows, 1, null, obj.source);
+        if (shape.length === 2 && (shape[1] === 1) && (shape[0] === -1 || shape[0] === obj.rows)) return this.frame(obj.rows, 1, null, obj);
         return U('reshape');
       }
       if (['to_numpy', 'ravel', 'flatten', 'copy', 'astype', 'reset_index', 'dropna', 'fillna', 'squeeze'].includes(attr)) return obj;
@@ -1120,12 +1141,12 @@ class Interpreter {
         }
         const list = typeof names === 'string' ? [names] : (iterItems(names) || null);
         let result;
-        if (!axisCols) result = this.frame(fr.rows != null && list ? fr.rows - list.length : null, fr.cols, fr.columns, fr.source);
+        if (!axisCols) result = this.frame(fr.rows != null && list ? fr.rows - list.length : null, fr.cols, fr.columns, fr);
         else if (fr.columns && list && list.every(x => typeof x === 'string')) {
           const cols = fr.columns.filter(c => !list.includes(c));
-          result = this.frame(fr.rows, cols.length, cols, fr.source);
-        } else if (isNum(fr.cols) && list) result = this.frame(fr.rows, fr.cols - list.length, null, fr.source);
-        else result = this.frame(fr.rows, null, null, fr.source);
+          result = this.frame(fr.rows, cols.length, cols, fr);
+        } else if (isNum(fr.cols) && list) result = this.frame(fr.rows, fr.cols - list.length, null, fr);
+        else result = this.frame(fr.rows, null, null, fr);
         if (kwargs.inplace === true) {
           fr.rows = result.rows; fr.cols = result.cols; fr.columns = result.columns;
           return null;
@@ -1137,18 +1158,18 @@ class Interpreter {
         return this.frameCopy(fr);
       case 'dropna': case 'drop_duplicates':
         if (kwargs.inplace === true) return null;
-        return this.frame(fr.rows, fr.cols, fr.columns, fr.source);
+        return this.frame(fr.rows, fr.cols, fr.columns, fr);
       case 'sample': {
         let rows = null;
         if (isNum(kwargs.n) || isNum(args[0])) rows = kwargs.n ?? args[0];
         else if (isNum(kwargs.frac) && isNum(fr.rows)) rows = Math.round(fr.rows * kwargs.frac);
-        return this.frame(rows, fr.cols, fr.columns, fr.source);
+        return this.sampleOf(fr, rows, isNum(kwargs.frac) ? kwargs.frac : null);
       }
       case 'head': case 'tail': {
         const k = isNum(args[0]) ? args[0] : isNum(kwargs.n) ? kwargs.n : 5;
-        return this.frame(isNum(fr.rows) ? Math.min(k, fr.rows) : k, fr.cols, fr.columns, fr.source);
+        return this.sampleOf(fr, isNum(fr.rows) ? Math.min(k, fr.rows) : k);
       }
-      case 'select_dtypes': return this.frame(fr.rows, null, null, fr.source);
+      case 'select_dtypes': return this.frame(fr.rows, null, null, fr);
       case 'info': {
         const info = parseInfo(this.cell.outs.stdout);
         if (info) this.applyShape(fr, info.rows, info.cols, 'printed by .info()');
@@ -1162,9 +1183,9 @@ class Interpreter {
         const total = isNum(fr.rows) && isNum(fr.cols) ? fr.rows * fr.cols : null;
         if (shape.length === 2 && total != null) {
           const [a, b] = shape;
-          if (a === -1 && isNum(b) && b > 0) return this.frame(total / b, b, null, fr.source);
-          if (b === -1 && isNum(a) && a > 0) return this.frame(a, total / a, null, fr.source);
-          if (isNum(a) && isNum(b)) return this.frame(a, b, null, fr.source);
+          if (a === -1 && isNum(b) && b > 0) return this.frame(total / b, b, null, fr);
+          if (b === -1 && isNum(a) && a > 0) return this.frame(a, total / a, null, fr);
+          if (isNum(a) && isNum(b)) return this.frame(a, b, null, fr);
         }
         return U('reshape');
       }
@@ -1173,45 +1194,64 @@ class Interpreter {
     }
   }
 
-  // ---------- data ----------
-  frame(rows, cols, columns, source) {
-    return { t: 'frame', id: ++this.frameSeq, rows: isNum(rows) ? rows : null, cols: isNum(cols) ? cols : null, columns: columns || null, source: source || '' };
+  // The data cell's lines (see datacheck.js) give each variable's size and two-value column count
+  readDataCheck(stdout) {
+    for (const m of stdout.matchAll(DATA_LINE)) {
+      const target = this.globals.get(m[1]);
+      this.applyShape(target, Number(m[2]), Number(m[3]), `your data cell (cell ${this.cell.displayIndex})`);
+      if (is(target, 'frame') && m[4] !== undefined && Number(target.cols) === Number(m[3])) target.binary = Number(m[4]);
+    }
   }
 
-  // A whole dataset as loaded. Its row count is kept by source, so a frame that came from it can tell a
-  // sample of the data (already a speed-up) from an ordinary train split.
+  // ---------- data ----------
+  // parent: the frame this one comes from, or a source name for new data. A derived frame keeps the parent's
+  // source and lineage: its two-value column count while the columns stay the same, whether it was one-hot
+  // encoded, whether the student took a sample on the way, and `keep`, the share of the loaded dataset's rows
+  // it holds (when that can be traced).
+  frame(rows, cols, columns, parent) {
+    const p = parent && typeof parent === 'object' ? parent : null;
+    const fr = { t: 'frame', id: ++this.frameSeq, rows: isNum(rows) ? rows : null, cols: isNum(cols) ? cols : null, columns: columns || null, source: (p ? p.source : parent) || '', cell: this.cell ? this.cell.displayIndex : null, cellIndex: this.cell ? this.cell.index : null };
+    if (is(p, 'frame')) fr.parent = p;
+    if (p) {
+      if (p.encoded) fr.encoded = true;
+      if (p.sampled) fr.sampled = true;
+      if (isNum(p.binary) && fr.cols === p.cols) fr.binary = p.binary;
+      if (isNum(p.keep)) fr.keep = fr.rows === p.rows ? p.keep : isNum(fr.rows) && isNum(p.rows) && p.rows > 0 ? p.keep * fr.rows / p.rows : null;
+    }
+    return fr;
+  }
+
+  // a sample of the rows (df.sample, head, a row slice): already a speed-up, so not suggested again
+  sampleOf(parent, rows, fraction = null) {
+    const fr = this.frame(rows, parent.cols, parent.columns, parent);
+    fr.sampled = true;
+    if (isNum(fraction) && isNum(parent.keep)) fr.keep = parent.keep * fraction;
+    return fr;
+  }
+
+  // a whole dataset as loaded: every row (keep = 1)
   rootFrame(rows, cols, columns, source) {
     const fr = this.frame(rows, cols, columns, source);
-    fr.root = true;
-    if (isNum(rows) && !this.fullRows.has(fr.source)) this.fullRows.set(fr.source, rows);
+    fr.keep = 1;
     return fr;
   }
 
   frameCopy(fr) {
-    return this.frame(fr.rows, fr.cols, fr.columns ? fr.columns.slice() : null, fr.source);
+    return this.frame(fr.rows, fr.cols, fr.columns ? fr.columns.slice() : null, fr);
   }
 
   readFile(pathVal) {
-    if (typeof pathVal !== 'string') return this.frame(null, null, null, 'a data file');
-    const known = KNOWN_FILES[basename(pathVal)];
-    if (known) return this.rootFrame(known.rows, known.columns.length, known.columns.slice(), `${basename(pathVal)}, ${known.title}`);
-    return this.rootFrame(null, null, null, basename(pathVal));
+    // the size of a file is only known once the notebook prints it (or the data cell measures it)
+    return this.rootFrame(null, null, null, typeof pathVal === 'string' ? basename(pathVal) : 'a data file');
   }
 
   getDummies(call) {
     const fr = call.args[0] ?? call.kwargs.data;
     if (!is(fr, 'frame')) return this.frame(null, null, null, 'get_dummies');
-    const colsArg = iterItems(call.kwargs.columns);
-    const dropFirst = call.kwargs.drop_first === true;
-    const known = Object.values(KNOWN_FILES).find(k => fr.columns && k.columns.some(c => fr.columns.includes(c)));
-    if (!fr.columns || !colsArg || !known) return this.frame(fr.rows, null, null, fr.source);
-    let cols = fr.columns.filter(c => !colsArg.includes(c));
-    for (const c of colsArg) {
-      const card = known.cardinality[c];
-      if (!card) return this.frame(fr.rows, null, null, fr.source);
-      for (let i = dropFirst ? 1 : 0; i < card; i++) cols.push(`${c}_${i}`);
-    }
-    return this.frame(fr.rows, cols.length, cols, fr.source);
+    // how many columns come out depends on the values in the data, which only the notebook can measure
+    const out = this.frame(fr.rows, null, null, fr);
+    out.encoded = true;
+    return out;
   }
 
   trainTestSplit(call) {
@@ -1230,12 +1270,18 @@ class Interpreter {
         if (nTrain == null && nTest != null) nTrain = n - nTest;
         if (nTest == null && nTrain != null) nTest = n - nTrain;
       }
-      const make = rows => (is(a, 'frame') ? this.frame(rows, a.cols, a.columns, a.source) : { t: 'series', rows });
+      const make = rows => (is(a, 'frame') ? this.frame(rows, a.cols, a.columns, a) : { t: 'series', rows });
       const trainPart = make(nTrain);
       const testPart = make(nTest);
       trainPart.splitOf = a;
       trainPart.splitRole = 'train';
       trainPart.splitFraction = isNum(train) && train < 1 ? train : isNum(test) && test < 1 ? 1 - test : null;
+      if (is(a, 'frame')) {
+        const f = trainPart.splitFraction;
+        trainPart.keep = isNum(f) && isNum(a.keep) ? a.keep * f : isNum(a.keep) && isNum(nTrain) && isNum(n) ? a.keep * nTrain / n : null;
+        testPart.keep = isNum(f) && isNum(a.keep) ? a.keep * (1 - f) : null;
+        if (isNum(f) && f < 0.45) trainPart.sampled = true;
+      }
       out.push(trainPart, testPart);
     }
     return pyList(out);
@@ -1258,13 +1304,12 @@ class Interpreter {
       else if (spec.family === 'select') cols = isNum(st.params.k) ? Math.min(st.params.k, cols ?? Infinity) : cols;
       else if (spec.family === 'unknownWidth' || spec.family === 'spline' || spec.family === 'bins') cols = null;
     }
-    return this.frame(X.rows, cols, cols === X.cols ? X.columns : null, X.source);
+    return this.frame(X.rows, cols, cols === X.cols ? X.columns : null, X);
   }
 
   applyShape(target, rows, cols, how) {
     if (!is(target, 'frame') && !is(target, 'series')) return;
     if (isNum(rows)) target.rows = rows;
-    if (target.root && isNum(rows)) this.fullRows.set(target.source, rows);
     if (is(target, 'frame') && isNum(cols)) {
       if (target.columns && target.columns.length !== cols) target.columns = null;
       target.cols = cols;
