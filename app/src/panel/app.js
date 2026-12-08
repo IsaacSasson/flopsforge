@@ -291,8 +291,15 @@ function niceTicks(total) {
 }
 
 // ---------- rendering ----------
+// Before first use, when the course collects run numbers: one screen with the sharing box (checked)
+const needsStart = () => runLog.canUpload && runLog.consent === null;
+
 function render() {
   const keep = root.scrollTop;
+  if (needsStart()) {
+    root.replaceChildren(h('main', { class: 'content' }, startScreen()));
+    return;
+  }
   root.replaceChildren(toolbar(), h('main', { class: 'content' }, body()));
   root.scrollTop = keep;
   markScrolled();
@@ -491,6 +498,25 @@ function footLine() {
     PRIVACY_URL ? h('a', { href: PRIVACY_URL, target: '_blank', rel: 'noopener' }, 'Privacy') : state.mode === 'web' ? h('a', { href: 'privacy.html' }, 'Privacy') : null);
 }
 
+function startScreen() {
+  const box = h('input', { type: 'checkbox', checked: true });
+  const begin = async () => { await runLog.setConsent(box.checked); render(); };
+  return [
+    h('section', { class: 'welcome' },
+      h('p', { class: 'eyebrow' }, 'FlopsForge', h('span', { class: 'sep' }, '//'), state.mode === 'web' ? 'for notebooks' : 'for Colab'),
+      h('h1', {}, 'Before you start'),
+      h('p', { class: 'lede' }, 'FlopsForge saves each search you run: the estimate, the real time and the score. You can share those numbers with the course study.')),
+    h('label', { class: 'consent-box' }, box,
+      h('span', {},
+        h('span', { class: 't' }, 'Share my anonymous run numbers'),
+        h('span', { class: 's' }, 'Times, scores and model settings, sent as you get results. Never your code, variable names, notebook text or who you are.'))),
+    h('div', { class: 'welcome-actions' },
+      h('button', { class: 'btn primary', onclick: begin }, 'Start'),
+      h('p', { class: 'small', style: { color: 'var(--t3)', textAlign: 'center' } }, 'Change it any time under ⋯ → Your runs. ',
+        PRIVACY_URL ? h('a', { href: PRIVACY_URL, target: '_blank', rel: 'noopener', style: { color: 'var(--t2)' } }, 'Privacy') : null)),
+  ];
+}
+
 function welcomeExtension() {
   return [
     h('section', { class: 'welcome' },
@@ -597,7 +623,6 @@ function homeView(r) {
   }
   out.push(hero(r, { ok, done, executed, pending, phase }));
   if (phase !== 'done' && ok.length) out.push(actionButtons(r, phase === 'still' ? pending : ok));
-  out.push(consentCard());
   out.push(calibrationBlock(r, phase));
   if (r.needsData || r.dataCheck) out.push(dataCheckCard(r, r.needsData ? 'urgent' : 'soft'));
   if (state.editingData && !r.needsData) out.push(dataCard(r, 'edit'));
@@ -1310,18 +1335,6 @@ function leverCard(it, l, base, highlight) {
 }
 
 // ---------- your runs ----------
-function consentCard() {
-  if (!runLog.canUpload || runLog.consent !== null || !recordable()) return null;
-  const choose = async value => { await runLog.setConsent(value); render(); };
-  return h('section', { class: 'card hot' },
-    h('div', { class: 'card-head' }, icon('chart', 1.8), h('h2', {}, 'Share anonymous run numbers?')),
-    h('p', {}, 'Times, scores and settings help make the estimates better. Never your code or who you are.'),
-    h('div', { class: 'btn-row' },
-      h('button', { class: 'btn primary medium', onclick: () => choose(true) }, 'Share'),
-      h('button', { class: 'btn medium', onclick: () => choose(false) }, 'No thanks')),
-    h('p', { class: 'small' }, 'Change it any time under ⋯ → Your runs.'));
-}
-
 function runsEntry() {
   if (!recordable()) return null;
   const runs = nbRuns();
@@ -1467,7 +1480,7 @@ function sharingCard(runs) {
       h('div', { class: 'seg-control two' }, seg('On', true), seg('Off', false))) : null,
     h('button', { class: 'btn medium', disabled: !runs.length, onclick: () => downloadRuns(runs) }, icon('download', 2), 'Download my runs (.csv)'),
     h('p', { class: 'small' }, runLog.canUpload
-      ? 'Saved in this browser. Shared runs carry numbers and model settings only: never your code, variable names, notebook text or who you are.'
+      ? 'Saved in this browser. Shared as one row for you that updates as you run: numbers and model settings only, never your code, variable names, notebook text or who you are.'
       : 'Saved in this browser only. Nothing is sent.'),
     runLog.canUpload && runLog.installId ? h('p', { class: 'small' }, 'Your sharing ID: ', h('code', {}, String(runLog.installId).slice(0, 8)), '. Quote it to have your shared runs deleted.') : null);
 }

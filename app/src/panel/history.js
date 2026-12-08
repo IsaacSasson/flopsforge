@@ -2,9 +2,10 @@
 // the time the run really took, and its best CV score, so a student can see how close the estimate was
 // and what a change did to time and accuracy, even after editing the original cell.
 //
-// Saved in the browser (chrome.storage.local, or localStorage on the web page). If the student agrees and
-// UPLOAD_URL is set, the same numbers go to the course spreadsheet. Only numbers and model settings are
-// sent: never code, variable names, notebook text or who the student is.
+// Saved in the browser (chrome.storage.local, or localStorage on the web page). If the student agrees (the
+// box on the first screen) and UPLOAD_URL is set, the same numbers go to the course spreadsheet as ONE row per
+// student, sent again whenever a result comes in, so the row always holds all of their runs. Only numbers and
+// model settings are sent: never code, variable names, notebook text or who the student is.
 
 import { pyValue, fmtInt } from '../engine/index.js';
 import { finalEstimator } from '../engine/search.js';
@@ -23,6 +24,14 @@ export const UPLOAD_FIELDS = [
   'n_jobs', 'rows', 'cols', 'changes', 'est_shown_s', 'est_shown_low_s', 'est_shown_high_s', 'est_shown_from',
   'est_shown_at', 'est_after_s', 'est_after_from', 'real_s', 'real_from', 'cell_s', 'best_score', 'scoring',
 ];
+
+// The student's row in the spreadsheet, in order (store/upload_script.gs lists the same names): a summary,
+// every run in words (results), and every run in full (results_json, one object per run with the fields above)
+export const STUDENT_FIELDS = [
+  'install_id', 'updated_at', 'ext_version', 'first_run_at', 'last_run_at', 'notebooks', 'searches', 'runs', 'timed_runs',
+  'reruns', 'runtime_profile', 'speed_check_s', 'total_real_s', 'median_est_off_pct', 'best_speedup_x', 'results', 'results_json',
+];
+const CELL_LIMIT = 45000; // a spreadsheet cell holds 50,000 characters
 
 // Two 32-bit FNV-1a lanes: ids for telling runs apart, not for secrecy
 export function hashStr(s) {
@@ -365,22 +374,25 @@ export class History {
     return changed;
   }
 
-  // Sends runs not sent yet, if the student agreed. Failures retry later; nothing is lost.
+  // Sends the student's row (every run, not just the new ones) when anything changed, if the student agreed.
+  // The sheet keeps one row per install ID and replaces it each time. Failures retry later; nothing is lost.
   async flush(force = false) {
     await this.ready;
     if (!this.uploadUrl || this.consent !== true || this.flushing) return false;
     if (!force && Date.now() - this.lastFailure < RETRY_MS) return false;
-    const unsent = this.runs.filter(r => !r.sent).slice(0, 100);
+    const unsent = this.runs.filter(r => !r.sent).map(r => [r, r.updated_at]);
     if (!unsent.length) return true;
     this.flushing = true;
     try {
+      const student = studentRow(this.runs, { installId: this.installId, version: this.version });
       // text/plain keeps this a simple request (no preflight); the script parses the JSON body
-      const res = await this.fetch(this.uploadUrl, { method: 'POST', body: JSON.stringify({ records: unsent.map(toUpload) }) });
+      const res = await this.fetch(this.uploadUrl, { method: 'POST', body: JSON.stringify({ student }) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const reply = typeof res.json === 'function' ? await res.json().catch(() => null) : null;
       if (reply && reply.ok === false) throw new Error(reply.error || 'rejected');
       const stamp = new Date().toISOString();
-      for (const r of unsent) r.sent = stamp;
+      // a run that changed while this was in flight goes in the next send
+      for (const [r, at] of unsent) if (r.updated_at === at) r.sent = stamp;
       this.lastError = null;
       await this.save();
       if (this.onChange) this.onChange();
@@ -419,6 +431,64 @@ export function toUpload(r) {
     out[f] = v && typeof v === 'object' ? JSON.stringify(v) : v ?? null;
   }
   return out;
+}
+
+const shortTime = s => (!isNum(s) ? 'no time' : s < 60 ? `${Number(s.toFixed(1))}s` : s < 3600 ? `${Number((s / 60).toFixed(1))}m` : `${Number((s / 3600).toFixed(2))}h`);
+
+// One row for the student: a summary of all their runs, plus each run (oldest first) in words and in full.
+// If the runs don't fit in a cell, the oldest are left out of the two run columns (the summary still counts them).
+export function studentRow(runs, { installId, version }) {
+  const all = [...runs].sort((a, b) => String(a.recorded_at).localeCompare(String(b.recorded_at)));
+  const latest = key => { for (let i = all.length - 1; i >= 0; i--) if (all[i][key] != null) return all[i][key]; return null; };
+  const timed = all.filter(r => isNum(r.real_s));
+  const off = accuracyRows(all).map(a => Math.abs(a.err));
+  let speedup = null;
+  for (const g of groupRuns(all)) {
+    const t = g.runs.filter(r => isNum(r.real_s) && r.real_s > 0);
+    if (t.length >= 2) speedup = Math.max(speedup ?? 0, t[0].real_s / t[t.length - 1].real_s);
+  }
+  const words = r => {
+    const est = isNum(r.est_shown_s) ? r.est_shown_s : r.est_after_s;
+    const bits = [`${r.model || 'search'} #${r.run_in_group}: ${shortTime(r.real_s ?? r.cell_s)}`];
+    if (isNum(est)) bits.push(`est ${shortTime(est)}`);
+    if (isNum(r.best_score)) bits.push(`score ${Number(r.best_score.toFixed(4))}`);
+    if (r.changes && r.run_in_group > 1) bits.push(String(r.changes));
+    return bits.length > 1 ? `${bits[0]} (${bits.slice(1).join(', ')})` : bits[0];
+  };
+  const full = r => {
+    const o = toUpload(r);
+    delete o.install_id;
+    delete o.ext_version;
+    for (const k of Object.keys(o)) if (o[k] == null) delete o[k];
+    return o;
+  };
+  let kept = all;
+  let text = kept.map(words).join(' | ');
+  let json = JSON.stringify(kept.map(full));
+  while (kept.length > 1 && (json.length > CELL_LIMIT || text.length > CELL_LIMIT)) {
+    kept = kept.slice(Math.ceil(kept.length / 10));
+    text = `(${all.length - kept.length} older runs left out) ` + kept.map(words).join(' | ');
+    json = JSON.stringify(kept.map(full));
+  }
+  return {
+    install_id: installId,
+    updated_at: new Date().toISOString(),
+    ext_version: version,
+    first_run_at: all.length ? all[0].recorded_at : null,
+    last_run_at: all.length ? all[all.length - 1].recorded_at : null,
+    notebooks: new Set(all.map(r => r.notebook_id)).size,
+    searches: new Set(all.map(r => r.group_id)).size,
+    runs: all.length,
+    timed_runs: timed.length,
+    reruns: all.filter(r => r.run_in_group > 1).length,
+    runtime_profile: latest('runtime_profile'),
+    speed_check_s: latest('speed_check_s'),
+    total_real_s: timed.length ? round(timed.reduce((t, r) => t + r.real_s, 0), 2) : null,
+    median_est_off_pct: off.length ? round(median(off) * 100, 1) : null,
+    best_speedup_x: speedup != null ? round(speedup, 2) : null,
+    results: text,
+    results_json: json,
+  };
 }
 
 // ---------- reading the history ----------
